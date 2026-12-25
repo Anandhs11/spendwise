@@ -1,4 +1,4 @@
-const API_URL = "http://192.168.1.15:5000/api";
+const API_URL = "https://spendwise-backend.onrender.com/api";
 
 // DOM Elements
 const expenseForm = document.getElementById("expense-form");
