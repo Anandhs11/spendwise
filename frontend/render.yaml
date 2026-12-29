@@ -1,0 +1,14 @@
+services:
+  # Service 1: Backend
+  - type: web
+    name: spendwise-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: node server.js
+
+  # Service 2: Frontend
+  - type: static
+    name: spendwise-frontend
+    rootDir: frontend
+    publishDir: .

@@ -1,137 +1,163 @@
-const API_URL = "https://spendwise-backend.onrender.com/api";
+const API_URL = "http://localhost:3000/api";
+// On Render, switch to:
+// const API_URL = "https://spendwise-backend.onrender.com/api";
 
-// DOM Elements
-const expenseForm = document.getElementById("expense-form");
-const expenseList = document.getElementById("expense-list");
+const form = document.querySelector("form");
+const descriptionInput =
+  document.getElementById("description") ||
+  document.querySelector('input[name="description"]') ||
+  document.querySelectorAll("input")[0];
+const amountInput =
+  document.getElementById("amount") ||
+  document.querySelector('input[name="amount"]') ||
+  document.querySelectorAll("input")[1];
+const categoryInput =
+  document.getElementById("category") ||
+  document.querySelector("select");
+const dateInput =
+  document.getElementById("date") ||
+  document.querySelector('input[type="date"]');
+
 const totalExpensesEl = document.getElementById("total-expenses");
 const topCategoryEl = document.getElementById("top-category");
+const transactionsBody = document.querySelector("tbody");
 
-// Set default date to today
-document.getElementById("date").valueAsDate = new Date();
-
-// 1. Fetch and render all data
-async function loadDashboard() {
-    try {
-        const [expensesRes, summaryRes] = await Promise.all([
-            fetch(`${API_URL}/expenses`),
-            fetch(`${API_URL}/summary`)
-        ]);
-
-        const expenses = await expensesRes.json();
-        const summary = await summaryRes.json();
-
-        renderExpenses(expenses);
-        renderSummary(summary);
-    } catch (error) {
-        console.error("Error loading data:", error);
-    }
+function formatMoney(value) {
+  const num = Number(value);
+  return "$" + (Number.isFinite(num) ? num.toFixed(2) : "0.00");
 }
 
-// 2. Render Expenses Table
-function renderExpenses(expenses) {
-    expenseList.innerHTML = "";
-
-    if (expenses.length === 0) {
-        expenseList.innerHTML = `
-            <tr>
-                <td colspan="5" class="py-6 text-center text-gray-400">No expenses recorded yet.</td>
-            </tr>
-        `;
-        return;
-    }
-
-    expenses.forEach(exp => {
-        const row = document.createElement("tr");
-        row.className = "hover:bg-gray-50 transition";
-        row.innerHTML = `
-            <td class="py-3.5 px-4 font-medium text-gray-900">${exp.title}</td>
-            <td class="py-3.5 px-4">
-                <span class="px-2.5 py-1 text-xs font-semibold rounded-full ${getCategoryBadgeClass(exp.category)}">
-                    ${exp.category}
-                </span>
-            </td>
-            <td class="py-3.5 px-4 text-gray-500">${exp.date}</td>
-            <td class="py-3.5 px-4 text-right font-semibold text-gray-900">$${parseFloat(exp.amount).toFixed(2)}</td>
-            <td class="py-3.5 px-4 text-center">
-                <button onclick="deleteExpense(${exp.id})" class="text-red-500 hover:text-red-700 font-medium text-xs focus:outline-none">
-                    Delete
-                </button>
-            </td>
-        `;
-        expenseList.appendChild(row);
-    });
+function escapeText(value) {
+  const span = document.createElement("span");
+  span.textContent = value == null ? "" : String(value);
+  return span.innerHTML;
 }
 
-// Helper to style category badges
-function getCategoryBadgeClass(category) {
-    switch (category) {
-        case 'Food': return 'bg-emerald-50 text-emerald-700';
-        case 'Transport': return 'bg-blue-50 text-blue-700';
-        case 'Utilities': return 'bg-indigo-50 text-indigo-700';
-        case 'Entertainment': return 'bg-purple-50 text-purple-700';
-        default: return 'bg-gray-50 text-gray-700';
-    }
-}
+function updateStats(expenses) {
+  let total = 0;
+  const totalsByCategory = {};
 
-// 3. Render Summary Card Stats
-function renderSummary(summary) {
-    totalExpensesEl.textContent = `$${parseFloat(summary.totalExpense).toFixed(2)}`;
+  for (let i = 0; i < expenses.length; i++) {
+    const item = expenses[i];
+    const amt = Number(item.amount) || 0;
+    const cat = item.category || "Other";
+    total += amt;
+    totalsByCategory[cat] = (totalsByCategory[cat] || 0) + amt;
+  }
 
-    if (summary.categories && summary.categories.length > 0) {
-        // Find highest spending category
-        const top = summary.categories.reduce((prev, current) => 
-            (prev.total > current.total) ? prev : current
-        );
-        topCategoryEl.textContent = `${top.category} ($${parseFloat(top.total).toFixed(2)})`;
+  if (totalExpensesEl) {
+    totalExpensesEl.textContent = formatMoney(total);
+  }
+
+  if (topCategoryEl) {
+    const entries = Object.entries(totalsByCategory);
+    if (entries.length === 0) {
+      topCategoryEl.textContent = "None yet";
     } else {
-        topCategoryEl.textContent = "None yet";
+      entries.sort((a, b) => b[1] - a[1]);
+      topCategoryEl.textContent = entries[0][0];
     }
+  }
 }
 
-// 4. Add Expense (Submit Form)
-expenseForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
+function renderRows(expenses) {
+  updateStats(expenses);
+  if (!transactionsBody) return;
 
-    const title = document.getElementById("title").value;
-    const amount = document.getElementById("amount").value;
-    const category = document.getElementById("category").value;
-    const date = document.getElementById("date").value;
-
-    try {
-        const response = await fetch(`${API_URL}/expenses`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title, amount, category, date })
-        });
-
-        if (response.ok) {
-            expenseForm.reset();
-            document.getElementById("date").valueAsDate = new Date();
-            loadDashboard(); // Refresh UI
-        } else {
-            alert("Error adding expense");
-        }
-    } catch (error) {
-        console.error("Error:", error);
-    }
-});
-
-// 5. Delete Expense
-async function deleteExpense(id) {
-    if (!confirm("Are you sure you want to delete this expense?")) return;
-
-    try {
-        const response = await fetch(`${API_URL}/expenses/${id}`, {
-            method: "DELETE"
-        });
-
-        if (response.ok) {
-            loadDashboard(); // Refresh UI
-        }
-    } catch (error) {
-        console.error("Error deleting:", error);
-    }
+  transactionsBody.innerHTML = "";
+  for (let i = 0; i < expenses.length; i++) {
+    const item = expenses[i];
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      "<td>" + escapeText(item.description) + "</td>" +
+      "<td>" + escapeText(item.category) + "</td>" +
+      "<td>" + escapeText(item.date) + "</td>" +
+      "<td>" + formatMoney(item.amount) + "</td>" +
+      '<td><button type="button" class="delete-btn" data-id="' +
+      escapeText(item.id) +
+      '">Delete</button></td>';
+    transactionsBody.appendChild(tr);
+  }
 }
 
-// Initial Load
-loadDashboard();
+async function fetchExpenses() {
+  const response = await fetch(API_URL + "/expenses");
+  if (!response.ok) {
+    throw new Error("GET /expenses returned " + response.status);
+  }
+  const data = await response.json();
+  return Array.isArray(data) ? data : data.expenses || [];
+}
+
+async function loadExpenses() {
+  try {
+    const expenses = await fetchExpenses();
+    renderRows(expenses);
+  } catch (err) {
+    console.error("Load error:", err);
+  }
+}
+
+async function onFormSubmit(event) {
+  event.preventDefault();
+
+  const description = descriptionInput ? descriptionInput.value.trim() : "";
+  const amount = amountInput ? Number(amountInput.value) : NaN;
+  const category = categoryInput ? categoryInput.value : "Other";
+  const date = dateInput ? dateInput.value : new Date().toISOString().slice(0, 10);
+
+  if (!description || !Number.isFinite(amount) || amount <= 0) {
+    alert("Enter a valid description and amount greater than 0.");
+    return;
+  }
+
+  try {
+    const response = await fetch(API_URL + "/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ description, amount, category, date }),
+    });
+
+    const bodyText = await response.text();
+    if (!response.ok) {
+      throw new Error("POST /expenses returned " + response.status + ": " + bodyText);
+    }
+
+    if (descriptionInput) descriptionInput.value = "";
+    if (amountInput) amountInput.value = "";
+    await loadExpenses();
+  } catch (err) {
+    console.error("Add expense error:", err);
+    alert(err.message);
+  }
+}
+
+async function onTableClick(event) {
+  const button = event.target.closest(".delete-btn");
+  if (!button) return;
+
+  const id = button.getAttribute("data-id");
+  if (!id) return;
+
+  try {
+    const response = await fetch(API_URL + "/expenses/" + encodeURIComponent(id), {
+      method: "DELETE",
+    });
+    if (!response.ok) {
+      throw new Error("DELETE /expenses returned " + response.status);
+    }
+    await loadExpenses();
+  } catch (err) {
+    console.error("Delete error:", err);
+    alert(err.message);
+  }
+}
+
+if (form) {
+  form.addEventListener("submit", onFormSubmit);
+}
+if (transactionsBody) {
+  transactionsBody.addEventListener("click", onTableClick);
+}
+
+window.addEventListener("DOMContentLoaded", loadExpenses);
