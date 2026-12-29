@@ -1,4 +1,4 @@
-const API_URL = "http://localhost:3000/api";
+const API_URL = "http://localhost:5000/api";
 // On Render, switch to:
 // const API_URL = "https://spendwise-backend.onrender.com/api";
 
