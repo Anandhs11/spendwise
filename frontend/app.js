@@ -1,22 +1,22 @@
-const API_URL = "http://localhost:5000/api";
-// On Render, switch to:
-// const API_URL = "https://spendwise-backend.onrender.com/api";
+const IS_LOCAL =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1";
+
+const API_URL = IS_LOCAL
+  ? "http://localhost:5000/api"
+  : "https://spendwise-backend.onrender.com/api"; // replace with your live backend /api URL
 
 const form = document.querySelector("form");
-const descriptionInput =
+const titleInput =
   document.getElementById("description") ||
-  document.querySelector('input[name="description"]') ||
+  document.getElementById("title") ||
   document.querySelectorAll("input")[0];
 const amountInput =
-  document.getElementById("amount") ||
-  document.querySelector('input[name="amount"]') ||
-  document.querySelectorAll("input")[1];
+  document.getElementById("amount") || document.querySelectorAll("input")[1];
 const categoryInput =
-  document.getElementById("category") ||
-  document.querySelector("select");
+  document.getElementById("category") || document.querySelector("select");
 const dateInput =
-  document.getElementById("date") ||
-  document.querySelector('input[type="date"]');
+  document.getElementById("date") || document.querySelector('input[type="date"]');
 
 const totalExpensesEl = document.getElementById("total-expenses");
 const topCategoryEl = document.getElementById("top-category");
@@ -35,22 +35,19 @@ function escapeText(value) {
 
 function updateStats(expenses) {
   let total = 0;
-  const totalsByCategory = {};
+  const byCategory = {};
 
-  for (let i = 0; i < expenses.length; i++) {
-    const item = expenses[i];
+  for (const item of expenses) {
     const amt = Number(item.amount) || 0;
     const cat = item.category || "Other";
     total += amt;
-    totalsByCategory[cat] = (totalsByCategory[cat] || 0) + amt;
+    byCategory[cat] = (byCategory[cat] || 0) + amt;
   }
 
-  if (totalExpensesEl) {
-    totalExpensesEl.textContent = formatMoney(total);
-  }
+  if (totalExpensesEl) totalExpensesEl.textContent = formatMoney(total);
 
   if (topCategoryEl) {
-    const entries = Object.entries(totalsByCategory);
+    const entries = Object.entries(byCategory);
     if (entries.length === 0) {
       topCategoryEl.textContent = "None yet";
     } else {
@@ -60,16 +57,16 @@ function updateStats(expenses) {
   }
 }
 
-function renderRows(expenses) {
+function renderExpenses(expenses) {
   updateStats(expenses);
   if (!transactionsBody) return;
 
   transactionsBody.innerHTML = "";
-  for (let i = 0; i < expenses.length; i++) {
-    const item = expenses[i];
+  for (const item of expenses) {
+    const label = item.title || item.description || "";
     const tr = document.createElement("tr");
     tr.innerHTML =
-      "<td>" + escapeText(item.description) + "</td>" +
+      "<td>" + escapeText(label) + "</td>" +
       "<td>" + escapeText(item.category) + "</td>" +
       "<td>" + escapeText(item.date) + "</td>" +
       "<td>" + formatMoney(item.amount) + "</td>" +
@@ -80,50 +77,42 @@ function renderRows(expenses) {
   }
 }
 
-async function fetchExpenses() {
-  const response = await fetch(API_URL + "/expenses");
-  if (!response.ok) {
-    throw new Error("GET /expenses returned " + response.status);
-  }
-  const data = await response.json();
-  return Array.isArray(data) ? data : data.expenses || [];
-}
-
 async function loadExpenses() {
   try {
-    const expenses = await fetchExpenses();
-    renderRows(expenses);
+    const res = await fetch(API_URL + "/expenses");
+    if (!res.ok) throw new Error("GET failed: " + res.status);
+    const data = await res.json();
+    renderExpenses(Array.isArray(data) ? data : []);
   } catch (err) {
     console.error("Load error:", err);
   }
 }
 
-async function onFormSubmit(event) {
+async function handleSubmit(event) {
   event.preventDefault();
 
-  const description = descriptionInput ? descriptionInput.value.trim() : "";
-  const amount = amountInput ? Number(amountInput.value) : NaN;
-  const category = categoryInput ? categoryInput.value : "Other";
-  const date = dateInput ? dateInput.value : new Date().toISOString().slice(0, 10);
+  const payload = {
+    title: titleInput ? titleInput.value.trim() : "",
+    amount: amountInput ? Number(amountInput.value) : NaN,
+    category: categoryInput ? categoryInput.value : "Other",
+    date: dateInput ? dateInput.value : new Date().toISOString().slice(0, 10),
+  };
 
-  if (!description || !Number.isFinite(amount) || amount <= 0) {
-    alert("Enter a valid description and amount greater than 0.");
+  if (!payload.title || !Number.isFinite(payload.amount) || payload.amount <= 0) {
+    alert("Enter a valid description/title and amount.");
     return;
   }
 
   try {
-    const response = await fetch(API_URL + "/expenses", {
+    const res = await fetch(API_URL + "/expenses", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ description, amount, category, date }),
+      body: JSON.stringify(payload),
     });
+    const text = await res.text();
+    if (!res.ok) throw new Error("POST failed (" + res.status + "): " + text);
 
-    const bodyText = await response.text();
-    if (!response.ok) {
-      throw new Error("POST /expenses returned " + response.status + ": " + bodyText);
-    }
-
-    if (descriptionInput) descriptionInput.value = "";
+    if (titleInput) titleInput.value = "";
     if (amountInput) amountInput.value = "";
     await loadExpenses();
   } catch (err) {
@@ -132,32 +121,22 @@ async function onFormSubmit(event) {
   }
 }
 
-async function onTableClick(event) {
-  const button = event.target.closest(".delete-btn");
-  if (!button) return;
-
-  const id = button.getAttribute("data-id");
-  if (!id) return;
+async function handleDelete(event) {
+  const btn = event.target.closest(".delete-btn");
+  if (!btn) return;
+  const id = btn.getAttribute("data-id");
 
   try {
-    const response = await fetch(API_URL + "/expenses/" + encodeURIComponent(id), {
+    const res = await fetch(API_URL + "/expenses/" + encodeURIComponent(id), {
       method: "DELETE",
     });
-    if (!response.ok) {
-      throw new Error("DELETE /expenses returned " + response.status);
-    }
+    if (!res.ok) throw new Error("DELETE failed: " + res.status);
     await loadExpenses();
   } catch (err) {
     console.error("Delete error:", err);
-    alert(err.message);
   }
 }
 
-if (form) {
-  form.addEventListener("submit", onFormSubmit);
-}
-if (transactionsBody) {
-  transactionsBody.addEventListener("click", onTableClick);
-}
-
+if (form) form.addEventListener("submit", handleSubmit);
+if (transactionsBody) transactionsBody.addEventListener("click", handleDelete);
 window.addEventListener("DOMContentLoaded", loadExpenses);
